@@ -218,6 +218,15 @@ CTRL
     echo "$workdir"/${name}_*.deb
 }
 
+# Remove both vcstool and vcs2l, clean pins and local repos — guarantees a fresh state
+clean_slate() {
+    apt-get purge -y python3-vcs2l python3-vcstool 2>/dev/null || true
+    apt-get autoremove -y 2>/dev/null || true
+    rm -f /etc/apt/preferences.d/*-pin
+    rm -f /etc/apt/sources.list.d/local-test*.list
+    apt-get update -qq
+}
+
 # Pin a package to a specific priority
 # Usage: pin_package <pkg> <priority>
 pin_package() {

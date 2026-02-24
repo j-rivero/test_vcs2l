@@ -5,7 +5,7 @@ source /test/lib/setup.sh
 
 # C1: Remove vcs2l and reinstall original vcstool
 test_c1_rollback_to_vcstool() {
-    apt_update
+    clean_slate
     apt_install python3-vcs2l
     assert_installed python3-vcs2l
 
@@ -22,13 +22,18 @@ test_c1_rollback_to_vcstool() {
 }
 
 # C2: Pin vcstool to prefer it over vcs2l
+#     Start from clean state to truly exercise apt's pin-based selection
 test_c2_pinning_prefers_vcstool() {
-    apt_update
+    clean_slate
 
     # Pin vcstool high, vcs2l low
     pin_package python3-vcstool 1001
     pin_package python3-vcs2l 100
     apt_update
+
+    # Neither is installed — apt must choose based on pins
+    assert_not_installed python3-vcstool
+    assert_not_installed python3-vcs2l
 
     apt_install python3-vcstool
     assert_installed python3-vcstool

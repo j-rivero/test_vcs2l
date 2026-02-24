@@ -170,6 +170,7 @@ python3-vcs2l (1.1.7-1):
 
 | Function | Description |
 |----------|-------------|
+| `clean_slate` | Purges both packages, removes pins and local repos, runs apt-get update |
 | `run_test <name> <func>` | Runs a test function, logs PASS/FAIL, updates counters |
 | `skip_test <name> <reason>` | Marks a test as skipped |
 | `print_summary` | Prints totals and lists failed tests; returns failure count |
@@ -192,7 +193,14 @@ python3-vcs2l (1.1.7-1):
 3. **File conflicts** — No overlapping file paths were found between the two
    packages. Confirmed by E1. The `Conflicts`/`Replaces` declarations are
    used for package-level mutual exclusion, not file-level conflicts.
-4. **Transitional package alternative** — A transitional `python3-vcstool`
+4. **Conflicts/Replaces version constraint mismatch** — `Conflicts` uses
+   `python3-vcstool (<< 1.1.7-1)` (strictly less than) while `Replaces` uses
+   `python3-vcstool (= 1.1.7-1)` (exactly equal). The `Replaces` only covers
+   file overwrites from a hypothetical vcstool version `1.1.7-1`, which does
+   not exist. This is harmless in practice because the two packages have no
+   overlapping files (E1), but if file overlaps were introduced in the future,
+   the `Replaces` would not cover files from vcstool `0.3.0-1`.
+5. **Transitional package alternative** — A transitional `python3-vcstool`
    dummy package (depending on `python3-vcs2l`) would solve the issue from
    point 1: users running `apt install python3-vcstool` would get vcs2l
    pulled in as a dependency instead of the old vcstool. This approach is

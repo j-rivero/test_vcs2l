@@ -5,7 +5,7 @@ source /test/lib/setup.sh
 
 # D1: Package with Depends: python3-vcstool when only vcs2l is in the repo
 test_d1_virtual_satisfies_unversioned_dep() {
-    apt_update
+    clean_slate
 
     # Pin real vcstool out to simulate repo removal
     pin_package python3-vcstool -1
@@ -22,48 +22,47 @@ test_d1_virtual_satisfies_unversioned_dep() {
 
     assert_installed test-dep-unversioned
     assert_installed python3-vcs2l
+    assert_not_installed python3-vcstool
     log_info "Unversioned Depends: python3-vcstool satisfied by vcs2l"
 }
 
 # D2: Package with Depends: python3-vcstool (>= 0.4) (versioned dependency)
 test_d2_versioned_dep() {
-    apt_update
+    clean_slate
 
     # Pin real vcstool out
     pin_package python3-vcstool -1
     apt_update
-
-    # Create a dummy package with versioned dependency
-    local deb_path
-    deb_path=$(create_dummy_deb test-dep-versioned 1.0 "python3-vcstool (>= 0.4)")
-    log_info "Created dummy deb: $deb_path"
-
-    # This should FAIL unless vcs2l has versioned Provides
-    dpkg -i "$deb_path" 2>/dev/null || true
 
     # Check if vcs2l declares versioned Provides
     local provides
     provides=$(apt-cache show python3-vcs2l 2>/dev/null | grep "^Provides:" || true)
     log_info "vcs2l Provides: ${provides:-<none>}"
 
+    # Create a dummy package with versioned dependency
+    local deb_path
+    deb_path=$(create_dummy_deb test-dep-versioned 1.0 "python3-vcstool (>= 0.4)")
+    log_info "Created dummy deb: $deb_path"
+
+    dpkg -i "$deb_path" 2>/dev/null || true
+
     if apt_install -f 2>&1; then
+        # apt succeeded — versioned Provides must be declared
         assert_installed test-dep-versioned
-        log_info "Versioned dependency was satisfied"
-        if assert_installed python3-vcs2l 2>/dev/null; then
-            log_info "vcs2l satisfied the versioned dependency (has versioned Provides)"
-        fi
-        return 0
+        assert_installed python3-vcs2l
+        assert_not_installed python3-vcstool
+        log_info "Versioned dependency satisfied by vcs2l (has versioned Provides)"
     else
-        log_info "Versioned dependency NOT satisfied — expected per Debian policy"
+        # apt failed — vcs2l does not have versioned Provides
+        log_info "Versioned dependency NOT satisfied — vcs2l lacks versioned Provides"
         log_info "vcs2l needs 'Provides: python3-vcstool (= X.Y)' for this to work"
-        # This is an expected failure documenting apt behavior
-        return 0
+        return 1
     fi
 }
 
 # D3: Simultaneous install of vcs2l + a package depending on vcstool
 test_d3_simultaneous_install() {
-    apt_update
+    clean_slate
 
     # Create dummy that depends on python3-vcstool
     local deb_path
@@ -86,7 +85,14 @@ test_d3_simultaneous_install() {
 }
 
 # D4: vcs2l installed as auto dependency, then autoremoved
+#     Starts from clean state to avoid leftover reverse dependencies from other tests.
 test_d4_autoremove() {
+    clean_slate
+
+    # Remove any leftover dummy packages from prior tests
+    apt-get purge -y test-dep-unversioned test-dep-versioned test-dep-simul 2>/dev/null || true
+    apt-get autoremove -y 2>/dev/null || true
+    rm -f /etc/apt/sources.list.d/local-test*.list
     apt_update
 
     # Create dummy that depends on python3-vcs2l directly
@@ -109,25 +115,25 @@ test_d4_autoremove() {
     # Mark vcs2l as auto-installed
     apt-mark auto python3-vcs2l
 
+    # Verify no other installed packages depend on vcs2l
+    log_info "Reverse dependencies of python3-vcs2l (installed):"
+    apt-cache rdepends --installed python3-vcs2l 2>/dev/null || true
+
     # Remove the parent package
     apt_remove test-dep-auto
+    assert_removed test-dep-auto
 
     # Autoremove should clean up vcs2l
     apt-get autoremove -y
 
-    if assert_not_installed python3-vcs2l 2>/dev/null; then
-        log_info "vcs2l was autoremoved as expected"
-    else
-        log_info "vcs2l was NOT autoremoved — may have other reverse dependencies"
-        # Check why
-        apt-cache rdepends --installed python3-vcs2l 2>/dev/null || true
-    fi
+    assert_not_installed python3-vcs2l
+    log_info "vcs2l was autoremoved as expected"
 }
 
 # D5: vcs2l already installed; third package Depends: python3-vcstool
 #     apt should NOT pull in real vcstool — the dependency is already satisfied by vcs2l
 test_d5_dep_satisfied_without_real_vcstool() {
-    apt_update
+    clean_slate
     apt_install python3-vcs2l
     assert_installed python3-vcs2l
 

@@ -13,9 +13,19 @@ test_e1_no_file_collisions() {
 
     if ! assert_installed python3-vcstool 2>/dev/null; then
         log_info "Cannot install vcstool (likely due to Conflicts) — comparing from package metadata"
+
+        # Download the .deb and extract file list; normalize paths (strip leading ./)
         local vcstool_files vcs2l_files
-        vcstool_files=$(apt-get download python3-vcstool 2>/dev/null && dpkg-deb -c python3-vcstool_*.deb 2>/dev/null | awk '{print $NF}' | sort || true)
-        vcs2l_files=$(dpkg -L python3-vcs2l 2>/dev/null | sort)
+        local dl_dir
+        dl_dir=$(mktemp -d)
+        if ! (cd "$dl_dir" && apt-get download python3-vcstool 2>/dev/null); then
+            log_info "Could not download vcstool .deb — skipping collision check"
+            return 0
+        fi
+        vcstool_files=$(dpkg-deb -c "$dl_dir"/python3-vcstool_*.deb 2>/dev/null \
+            | awk '{print $NF}' | sed 's|^\./|/|' | LC_ALL=C sort)
+        vcs2l_files=$(dpkg -L python3-vcs2l 2>/dev/null | LC_ALL=C sort)
+        rm -rf "$dl_dir"
 
         if [ -z "$vcstool_files" ]; then
             log_info "Could not retrieve vcstool file list — skipping collision check"
@@ -23,7 +33,8 @@ test_e1_no_file_collisions() {
         fi
 
         local overlap
-        overlap=$(comm -12 <(echo "$vcstool_files") <(echo "$vcs2l_files") | grep -vE "^(\./)?($|usr/?$|usr/bin/?$|usr/lib/?$|usr/share/?$)" || true)
+        overlap=$(comm -12 <(echo "$vcstool_files") <(echo "$vcs2l_files") \
+            | grep -vE "^/(usr(/bin|/lib|/lib/python3|/share)?)?/?$" || true)
         if [ -n "$overlap" ]; then
             log_info "File path collisions detected (Replaces must be declared):"
             echo "$overlap"
@@ -35,12 +46,13 @@ test_e1_no_file_collisions() {
 
     # Both installed — compare directly
     local vcstool_files vcs2l_files
-    vcstool_files=$(dpkg -L python3-vcstool | sort)
-    vcs2l_files=$(dpkg -L python3-vcs2l | sort)
+    vcstool_files=$(dpkg -L python3-vcstool | LC_ALL=C sort)
+    vcs2l_files=$(dpkg -L python3-vcs2l | LC_ALL=C sort)
 
     # Filter out common directory entries
     local overlap
-    overlap=$(comm -12 <(echo "$vcstool_files") <(echo "$vcs2l_files") | grep -vE "^/(usr(/bin|/lib|/share)?)?$" || true)
+    overlap=$(comm -12 <(echo "$vcstool_files") <(echo "$vcs2l_files") \
+        | grep -vE "^/(usr(/bin|/lib|/lib/python3|/share)?)?/?$" || true)
     if [ -n "$overlap" ]; then
         log_info "Overlapping file paths (Replaces required):"
         echo "$overlap"
